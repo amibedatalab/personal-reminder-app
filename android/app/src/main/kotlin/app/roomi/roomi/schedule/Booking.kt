@@ -4,9 +4,9 @@ import java.util.Calendar
 import java.util.Locale
 import java.text.Normalizer
 
-// Only allow fixed labels and a validated time to leave the parser.
-data class Booking(val category:String,val start:Long,val dateOnly:Boolean=false) {
-    val key get() = "$category|$start"+if(dateOnly)"|day" else ""
+// A suggested title is transient until the user reviews and approves it.
+data class Booking(val category:String,val start:Long,val dateOnly:Boolean=false,val suggestedTitle:String?=null,val entryId:String?=null) {
+    val key get() = "$category|$start"+(if(dateOnly)"|day" else "")+(entryId?.let{"|$it"}?:"")
     companion object {
         private val labels = linkedMapOf(
             "Show" to Regex("movie|cinema|screening|concert|showtime|show\\b|फिल्म|शो"),
@@ -33,7 +33,8 @@ data class Booking(val category:String,val start:Long,val dateOnly:Boolean=false
             return result.copy(category=kind,dateOnly=time==null)
         }
         // Bound inference per page and score the nearby language, not the date digits.
-        private fun localized(input:String):String{
+        internal fun sensitiveText(raw:String)=sensitive.containsMatchIn(raw.lowercase(Locale.ROOT))
+        internal fun localized(input:String):String{
             var t=Normalizer.normalize(input,Normalizer.Form.NFC).lowercase(Locale.ROOT)
                 .map{if(it in '०'..'९') '0'+(it-'०') else it}.joinToString("")
             val names=listOf("जनवरी","फरवरी|फ़रवरी","मार्च","अप्रैल|अप्रेल","मई","जून","जुलाई","अगस्त","सितंबर|सितम्बर","अक्टूबर|अक्तूबर","नवंबर|नवम्बर","दिसंबर|दिसम्बर")
@@ -112,7 +113,7 @@ data class Booking(val category:String,val start:Long,val dateOnly:Boolean=false
             val day=date.findAll(text).map{it.value}.distinct().singleOrNull()?:return null
             return candidate(kind,day,"",now)
         }
-        fun parse(raw:CharSequence,now:Long=System.currentTimeMillis(),received:Long=now):Booking? {
+        fun parse(raw:CharSequence,now:Long=System.currentTimeMillis(),received:Long=now,allowDistant:Boolean=false):Booking? {
             if(raw.length !in 1..8192)return null
             val text=raw.toString().lowercase(Locale.ROOT)
             if(deny.containsMatchIn(text))return null
@@ -149,7 +150,7 @@ data class Booking(val category:String,val start:Long,val dateOnly:Boolean=false
             cal.set(Calendar.SECOND,0)
             cal.set(Calendar.MILLISECOND,0)
             val start=runCatching{cal.timeInMillis}.getOrNull()?:return null
-            if(start<=now || start-now>366L*86400000)return null
+            if(start<=now || start-now>(if(allowDistant)3660L else 366L)*86400000)return null
             return Booking(category,start)
         }
     }

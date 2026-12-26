@@ -18,13 +18,13 @@ def verify(account, password):
         return False
 
 
-def issue(account, secret):
+def issue(account, session_id, secret):
     now = int(datetime.now(timezone.utc).timestamp())
-    claims = dict(sub=account.id, ver=account.version, iat=now, exp=now + TTL,
+    claims = dict(sub=account.id, sid=session_id, iat=now, exp=now + TTL,
                   iss=ISSUER, aud=AUDIENCE, jti=str(uuid4()))
     return jwt.encode(claims, secret, algorithm="HS256")
 
 
 def decode(token, secret):
     return jwt.decode(token, secret, algorithms=["HS256"], issuer=ISSUER, audience=AUDIENCE,
-                      options={"require": ["sub", "exp", "iat", "ver", "jti"]})
+                      options={"require": ["sub", "exp", "iat", "sid", "jti"]})

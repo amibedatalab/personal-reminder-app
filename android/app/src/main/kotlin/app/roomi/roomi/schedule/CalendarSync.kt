@@ -16,7 +16,7 @@ fun calendarPlan(starts:Set<Long>, excluded:Set<Long>, now:Long, lead:Int):Map<L
 object CalendarSync {
     private const val WATCH=711
     private const val PERIODIC=712
-    private fun prefs(c:Context)=c.getSharedPreferences("smart",0)
+    private fun prefs(c:Context)=c.localStore("smart")
     private fun enabled(c:Context)=prefs(c).getBoolean("autoCalendar",false)
     private fun watch(c:Context,jobs:JobScheduler){
         if(Build.VERSION.SDK_INT>=24)

@@ -3,6 +3,29 @@ import 'package:roomi/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+Map linkReminders(Map data, List reminders) {
+  final byKey = {
+    for (final r in reminders)
+      if (r['bookingKey'] != null) r['bookingKey']: r,
+  };
+  Map link(Map event) {
+    final r = byKey[event['key']];
+    if (r == null || event['pending'] == true) return event;
+    return {
+      ...event,
+      'reminder': r,
+      'alert': r['time'],
+      if (r['customTitle'] == true) 'title': r['title'],
+    };
+  }
+
+  return {
+    ...data,
+    for (final name in ['entries', 'calendarRows'])
+      name: [for (final event in data[name] ?? []) link(event)],
+  };
+}
+
 List<Map> activeEvents(Map state) {
   final items = <Map>[
     for (final e in state['entries'] ?? [])
@@ -25,7 +48,13 @@ String eventTime(BuildContext context, Map item) {
 }
 
 class SmartPage extends StatefulWidget {
-  const SmartPage({super.key, required this.data, required this.changed});
+  const SmartPage({
+    super.key,
+    required this.data,
+    required this.changed,
+    this.editReminder,
+  });
+  final Future<void> Function(Map)? editReminder;
   final ValueNotifier<Map> data;
   final Future<void> Function() changed;
   @override
@@ -113,6 +142,98 @@ class _SmartPageState extends State<SmartPage> {
       ],
     ),
   );
+  bool savingGroup = false;
+  Future<void> approveSubscriptions(List<Map> entries) async {
+    if (savingGroup) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+      helpText: 'Reminder time for each subscription',
+    );
+    if (time == null || !mounted) return;
+    final dates = entries.map((e) {
+      final day = DateTime.fromMillisecondsSinceEpoch(e['time']);
+      return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    }).toList();
+    if (dates.any((date) => !date.isAfter(DateTime.now()))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Choose a later time for today or set these separately.',
+          ),
+        ),
+      );
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Set ${entries.length} reminders?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Roomi will read these names aloud at ${time.format(c)} on each date.',
+              ),
+              for (final (i, event) in entries.indexed) ...[
+                const SizedBox(height: 12),
+                Text(
+                  event['title'],
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(MaterialLocalizations.of(c).formatFullDate(dates[i])),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Set reminders'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true) return;
+    setState(() => savingGroup = true);
+    var count = 0;
+    String? problem;
+    try {
+      for (final (i, event) in entries.indexed) {
+        if (!mounted) break;
+        await bridge.invokeMethod('approveAlert', {
+          'key': event['key'],
+          'chosen': dates[i].millisecondsSinceEpoch,
+          'title': event['title'],
+          'lead': 0,
+          'speak': true,
+        });
+        count++;
+      }
+    } on PlatformException catch (e) {
+      problem = e.message ?? 'Please check reminder permissions.';
+    } finally {
+      if (mounted) {
+        setState(() => savingGroup = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Saved $count of ${entries.length} reminders. ${problem ?? ""}'
+                  .trim(),
+            ),
+          ),
+        );
+        await widget.changed();
+      }
+    }
+  }
+
   Future<void> approve(Map event) async {
     var start = DateTime.fromMillisecondsSinceEpoch(event['time']);
     final dateOnly = event['dateOnly'] == true;
@@ -168,6 +289,7 @@ class _SmartPageState extends State<SmartPage> {
               .where((m) => m <= 30)
               .lastWhere((m) => m > 0, orElse: () => valid.first);
     if (dateOnly) lead = 0;
+    String customName = event['subscription'] == true ? event['title'] : '';
     bool speak = true, busy = false;
     String? error;
     await showModalBottomSheet<void>(
@@ -177,7 +299,12 @@ class _SmartPageState extends State<SmartPage> {
       builder: (c) => StatefulBuilder(
         builder: (c, update) => SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(22),
+            padding: EdgeInsets.fromLTRB(
+              22,
+              22,
+              22,
+              22 + MediaQuery.viewInsetsOf(c).bottom,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -213,6 +340,19 @@ class _SmartPageState extends State<SmartPage> {
                   Text(
                     'Alert · ${MaterialLocalizations.of(c).formatMediumDate(start.subtract(Duration(minutes: lead)))} · ${TimeOfDay.fromDateTime(start.subtract(Duration(minutes: lead))).format(c)}',
                   ),
+                  if (!calendar) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: customName,
+                      enabled: !busy,
+                      onChanged: (v) => customName = v,
+                      decoration: InputDecoration(
+                        labelText: 'Reminder name (optional)',
+                        hintText: event['title'],
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Read aloud'),
@@ -236,6 +376,8 @@ class _SmartPageState extends State<SmartPage> {
                               await bridge.invokeMethod('approveAlert', {
                                 'key': event['key'],
                                 'lead': lead,
+                                if (customName.trim().isNotEmpty)
+                                  'title': customName.trim(),
                                 if (dateOnly)
                                   'chosen': start.millisecondsSinceEpoch,
                                 'speak': speak,
@@ -334,7 +476,13 @@ class _SmartPageState extends State<SmartPage> {
             Text(
               'Reminder · ${MaterialLocalizations.of(context).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(e['alert']))} · ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(e['alert'])).format(context)}',
             ),
-          if (e['automatic'] == true)
+          if (e['reminder'] != null && widget.editReminder != null)
+            TextButton.icon(
+              onPressed: () => widget.editReminder!(e['reminder']),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit reminder'),
+            )
+          else if (e['automatic'] == true)
             const Text('Automatic reminder')
           else if (e['calendar'] == true && date.isAfter(DateTime.now()))
             TextButton.icon(
@@ -389,6 +537,10 @@ class _SmartPageState extends State<SmartPage> {
             for (final e in data['entries'] ?? [])
               if (e['pending'] == true) e,
           ]..sort((a, b) => a['time'].compareTo(b['time']));
+          final subscriptions = pending
+              .where((e) => e['subscription'] == true)
+              .cast<Map>()
+              .toList();
           final events = activeEvents(data);
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
@@ -453,9 +605,23 @@ class _SmartPageState extends State<SmartPage> {
               ),
               if (pending.isNotEmpty) ...[
                 heading('For your approval'),
-                for (final e in pending) row(e),
+                if (subscriptions.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FilledButton.icon(
+                      onPressed: savingGroup
+                          ? null
+                          : () => approveSubscriptions(subscriptions),
+                      icon: const Icon(Icons.alarm_add),
+                      label: Text(
+                        'Set ${subscriptions.length} subscription reminders',
+                      ),
+                    ),
+                  ),
+                for (final e in pending)
+                  AbsorbPointer(absorbing: savingGroup, child: row(e)),
               ],
-              heading('Import a ticket'),
+              heading('Import a screenshot or PDF'),
               surface(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

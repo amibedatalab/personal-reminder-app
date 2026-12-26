@@ -6,9 +6,9 @@ import android.provider.CalendarContract.Instances
 import java.util.Calendar
 
 class Schedule(private val context:Context) {
-    private val config=context.getSharedPreferences("smart",0)
-    private val events=context.getSharedPreferences("eventTimes",0)
-    private val signed get()=context.getSharedPreferences("settings",0).getBoolean("demoSession",false)
+    private val config=context.localStore("smart")
+    private val events=context.localStore("eventTimes")
+    private val signed get()=context.activeAccount()!=null
     private val calendarAllowed get()=context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED
     companion object {
         // Suggestions live only until process exit or review.
@@ -37,7 +37,14 @@ class Schedule(private val context:Context) {
         reading=false
         if(!signed)return
         var count=0
-        for(b in results.orEmpty()){
+        val current=Reminders(context).rows()
+        for(source in results.orEmpty()){
+            val b=if(source.suggestedTitle!=null){
+                val day=java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.ROOT)
+                if(pending.values.any{it.start==source.start && it.suggestedTitle==source.suggestedTitle} ||
+                    current.any{it.optString("title")==source.suggestedTitle && day.format(java.util.Date(it.optLong("time")))==day.format(java.util.Date(source.start))})continue
+                source.copy(entryId=java.util.UUID.randomUUID().toString())
+            }else source
             if(!events.contains(b.key)&&!pending.containsKey(b.key)){pending[b.key]=b;count++}
         }
         message=when{
@@ -81,12 +88,12 @@ class Schedule(private val context:Context) {
         val list=mutableListOf<Map<String,Any>>()
         val alerts=Reminders(context).rows().associateBy{it.optString("bookingKey")}
         for(key in events.all.keys){
-            val time=key.substringAfter('|').toLongOrNull()?:continue
+            val time=key.substringAfter('|').substringBefore('|').toLongOrNull()?:continue
             if(time<now){events.edit().remove(key).apply();continue}
             list.add(mapOf("title" to key.substringBefore('|'),"time" to time,"key" to key,"alert" to (alerts[key]?.optLong("time")?:0L)))
         }
         pending.entries.removeAll{it.value.start<now}
-        for(b in pending.values)list.add(mapOf("title" to b.category,"time" to b.start,"key" to b.key,"pending" to true,"dateOnly" to b.dateOnly))
+        for(b in pending.values)list.add(mapOf("title" to (b.suggestedTitle?:b.category),"subscription" to (b.suggestedTitle!=null),"time" to b.start,"key" to b.key,"pending" to true,"dateOnly" to b.dateOnly))
         val status=message.orEmpty()
         message=null
         return mapOf("reading" to reading,"entries" to list,"calendar" to (config.getBoolean("calendar",false)&&calendarAllowed),

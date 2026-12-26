@@ -4,6 +4,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:roomi/features/auth/session_gate.dart' show SessionGate;
 import 'package:roomi/shared/widgets/task_editor.dart';
 
+import 'package:roomi/features/auth/auth_api.dart';
+
+class TestAccounts implements Accounts {
+  String? user;
+  String? signupName;
+  @override
+  Future<String?> restore() async => user;
+  @override
+  Future<bool> logout() async {
+    user = null;
+    return true;
+  }
+
+  @override
+  Future<String> authenticate(
+    String email,
+    String password, {
+    String? fullName,
+  }) async {
+    signupName = fullName;
+    return user = 'test-id';
+  }
+}
+
 void main() {
   test('selection styling and bullets survive reopening', () {
     final d = TaskText('Buy milk\nCall home', null);
@@ -23,6 +47,7 @@ void main() {
   testWidgets(
     'login persists, long task and subtask survive editing, logout clears session',
     (t) async {
+      final accounts = TestAccounts();
       bool signed = false;
       Map? saved;
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
@@ -32,7 +57,7 @@ void main() {
           case 'session':
             return signed;
           case 'setSession':
-            signed = call.arguments as bool;
+            signed = call.arguments != null;
             return null;
           case 'smart':
             return {};
@@ -52,10 +77,10 @@ void main() {
       Future<void> open() async {
         await t.pumpWidget(const SizedBox());
         await t.pumpWidget(
-          const MaterialApp(
+          MaterialApp(
             home: MediaQuery(
               data: MediaQueryData(disableAnimations: true),
-              child: SessionGate(),
+              child: SessionGate(accounts: accounts),
             ),
           ),
         );
@@ -71,8 +96,8 @@ void main() {
       await open();
       await tap(find.text('Log in'));
       expect(signed, false);
-      await t.enterText(find.byType(TextField).first, 'demo');
-      await t.enterText(find.byType(TextField).last, 'roomi123');
+      await t.enterText(find.byType(TextField).first, 'demo@example.com');
+      await t.enterText(find.byType(TextField).last, 'sample-password-here');
       await tap(find.text('Log in'));
       expect(signed, true);
       await open();
@@ -86,13 +111,20 @@ void main() {
       await tap(find.text('Save task'));
       expect(saved!['title'], long);
       expect(subtasks(saved).single['done'], true);
-      await tap(find.text('1 of 1 subtasks done'));
+      await tap(find.byTooltip('Edit task'));
       expect(find.text('Call'), findsOneWidget);
       await tap(find.text('Cancel'));
       await tap(find.byTooltip('Log out'));
       expect(signed, false);
       await open();
       expect(find.text('Log in'), findsOneWidget);
+      await tap(find.text('Create an account'));
+      await t.enterText(find.byType(TextField).first, 'Test Person');
+      await t.enterText(find.byType(TextField).at(1), 'new@example.com');
+      await t.enterText(find.byType(TextField).last, 'sample-password-here');
+      await tap(find.text('Sign up'));
+      expect(accounts.signupName, 'Test Person');
+      expect(signed, true);
     },
   );
 }

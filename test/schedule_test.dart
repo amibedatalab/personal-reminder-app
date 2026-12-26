@@ -5,6 +5,168 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roomi/features/home/home.dart';
 
 void main() {
+  testWidgets('batch approval creates one named reminder per billing day', (
+    t,
+  ) async {
+    final days = [
+      DateTime(DateTime.now().year + 1, 2, 8),
+      DateTime(DateTime.now().year + 1, 9, 2),
+    ];
+    final names = ['Premium Web Hosting expires', '.IN Domain renewal'];
+    final entries = [
+      for (final (i, date) in days.indexed)
+        {
+          'key': 'sub-$i',
+          'pending': true,
+          'subscription': true,
+          'dateOnly': true,
+          'title': names[i],
+          'time': date.millisecondsSinceEpoch,
+        },
+    ];
+    final calls = <Map>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+      call,
+    ) async {
+      expect(call.method, 'approveAlert');
+      calls.add(call.arguments as Map);
+      return null;
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: SmartPage(
+          data: ValueNotifier<Map>({'entries': entries}),
+          changed: () async {},
+        ),
+      ),
+    );
+    await t.tap(find.text('Set 2 subscription reminders'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(calls, isEmpty);
+    await t.tap(find.text('Set reminders'));
+    await t.pumpAndSettle();
+    expect(calls.map((row) => row['title']), names);
+    expect(calls.map((row) => row['key']), ['sub-0', 'sub-1']);
+    expect(
+      calls.map((row) => row['chosen']),
+      days.map(
+        (day) => day.add(const Duration(hours: 9)).millisecondsSinceEpoch,
+      ),
+    );
+  });
+  testWidgets(
+    'editing an imported payment updates the existing alarm and Smart Schedule',
+    (t) async {
+      final time = DateTime.now()
+          .add(const Duration(days: 2))
+          .millisecondsSinceEpoch;
+      final key = 'Payment|$time';
+      Map row = {
+        'id': 71,
+        'time': time,
+        'bookingKey': key,
+        'title': 'Check payment today',
+        'repeat': 0,
+        'speak': true,
+      };
+      var saves = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'preferences':
+            return 'auto';
+          case 'smart':
+            return {
+              'entries': [
+                {'key': key, 'title': 'Payment', 'time': time},
+              ],
+            };
+          case 'list':
+            return [row];
+          case 'todos':
+            return [];
+          case 'save':
+            row = call.arguments as Map;
+            saves++;
+            return null;
+          default:
+            throw UnsupportedError(call.method);
+        }
+      });
+      await t.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: Roomi(),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.text('Reminders'));
+      await tap(find.byTooltip('Edit reminder'));
+      await t.enterText(find.byType(TextField).first, 'Renew web hosting');
+      await tap(find.text('Save changes'));
+      expect(saves, 1);
+      expect(row['id'], 71);
+      expect(row['bookingKey'], key);
+      expect(row['time'], time);
+      expect(row['customTitle'], true);
+      await tap(find.byTooltip('Smart Schedule'));
+      await t.scrollUntilVisible(find.text('Edit reminder'), 120);
+      await t.pumpAndSettle();
+      expect(find.text('Renew web hosting'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Smart Schedule opens the linked reminder and displays its name',
+    (t) async {
+      final time = DateTime.now()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch;
+      final reminder = {
+        'id': 47,
+        'bookingKey': 'Payment|$time',
+        'title': 'Renew web hosting',
+        'customTitle': true,
+        'time': time,
+      };
+      final data = linkReminders(
+        {
+          'entries': [
+            {'key': reminder['bookingKey'], 'title': 'Payment', 'time': time},
+          ],
+        },
+        [reminder],
+      );
+      Map? edited;
+      await t.pumpWidget(
+        MaterialApp(
+          home: SmartPage(
+            data: ValueNotifier<Map>(data),
+            changed: () async {},
+            editReminder: (row) async {
+              edited = row;
+            },
+          ),
+        ),
+      );
+      await t.scrollUntilVisible(find.text('Edit reminder'), 120);
+      await t.pumpAndSettle();
+      expect(find.text('Renew web hosting'), findsOneWidget);
+      await t.tap(find.text('Edit reminder'));
+      expect(edited, same(reminder));
+    },
+  );
   testWidgets('delivery date requires choosing a reminder time', (t) async {
     final day = DateTime.now().add(const Duration(days: 2));
     final state = ValueNotifier<Map>({
@@ -42,6 +204,8 @@ void main() {
     expect(alert, isNull);
     await t.tap(find.text('OK'));
     await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), 'Renew web hosting');
+    await t.ensureVisible(find.text('Approve & set reminder'));
     await t.tap(find.text('Approve & set reminder'));
     await t.pumpAndSettle();
     expect(
@@ -49,6 +213,7 @@ void main() {
       DateTime(day.year, day.month, day.day, 9).millisecondsSinceEpoch,
     );
     expect(alert?['lead'], 0);
+    expect(alert?['title'], 'Renew web hosting');
   });
   testWidgets('automatic alerts opt in at 30 minutes and accept a new lead', (
     t,

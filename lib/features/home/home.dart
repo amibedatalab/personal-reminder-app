@@ -51,8 +51,12 @@ class _RoomiState extends State<Roomi> {
       .toList();
   Future<void> loadSmart() async {
     final data = await bridge.invokeMapMethod('smart') ?? {};
+    final reminders = await bridge.invokeListMethod('list') ?? [];
     if (!mounted) return;
-    setState(() => smart.value = data);
+    setState(() {
+      rows = reminders;
+      smart.value = linkReminders(data, reminders);
+    });
     if ((data['message'] ?? '').isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -69,7 +73,11 @@ class _RoomiState extends State<Roomi> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => SmartPage(data: smart, changed: refresh),
+        builder: (_) => SmartPage(
+          data: smart,
+          changed: refresh,
+          editReminder: (item) => add(false, item),
+        ),
       ),
     );
   }
@@ -273,23 +281,33 @@ class _RoomiState extends State<Roomi> {
           ),
           title: taskLabel(item),
           onTap: () => editTask(item['title'], item),
-          trailing: IconButton(
-            tooltip: 'Remove task',
-            icon: const Icon(Icons.close),
-            onPressed: () async {
-              await task({'key': item['key'], 'delete': true});
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text('Task removed'),
-                    action: SnackBarAction(
-                      label: 'Undo',
-                      onPressed: () => task(item),
-                    ),
-                  ),
-                );
-              }
-            },
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Edit task',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => editTask(item['title'], item),
+              ),
+              IconButton(
+                tooltip: 'Remove task',
+                icon: const Icon(Icons.close),
+                onPressed: () async {
+                  await task({'key': item['key'], 'delete': true});
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: const Text('Task removed'),
+                        action: SnackBarAction(
+                          label: 'Undo',
+                          onPressed: () => task(item),
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           ),
         ),
     ],
@@ -348,12 +366,10 @@ class _RoomiState extends State<Roomi> {
   Future<void> refresh() async {
     try {
       await loadSmart();
-      final list = await bridge.invokeListMethod('list');
       final todos = await bridge.invokeListMethod('todos') ?? [];
       todos.sort((a, b) => a['key'].compareTo(b['key']));
       if (mounted) {
         setState(() {
-          rows = list ?? [];
           tasks = todos;
         });
       }
@@ -446,6 +462,10 @@ class _RoomiState extends State<Roomi> {
                     style: Theme.of(ctx).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 8),
+                  if (item?['automatic'] == true)
+                    const Text(
+                      'Changing the time or repeat setting makes this a manual reminder. It will stop following calendar changes.',
+                    ),
                   FormattedEntry(
                     draft: title,
                     steps: steps,
@@ -564,6 +584,10 @@ class _RoomiState extends State<Roomi> {
                                 if (item != null) 'id': item['id'],
                                 if (item?['bookingKey'] != null)
                                   'bookingKey': item!['bookingKey'],
+                                if (item?['bookingKey'] != null)
+                                  'customTitle':
+                                      item?['customTitle'] == true ||
+                                      title.text != item?['title'],
                                 'language': voice
                                     ? language
                                     : item?['language'] ??
@@ -735,9 +759,7 @@ class _RoomiState extends State<Roomi> {
                     children: [
                       for (final a in alarms.take(3))
                         ListTile(
-                          onTap: a['automatic'] == true
-                              ? openSmart
-                              : () => add(false, a),
+                          onTap: () => add(false, a),
                           leading: Icon(
                             a['speak'] ? Icons.volume_up_outlined : Icons.alarm,
                             color: green,
@@ -765,7 +787,9 @@ class _RoomiState extends State<Roomi> {
           if (schedule.isNotEmpty)
             for (final e in schedule)
               ListTile(
-                onTap: openSmart,
+                onTap: e['reminder'] != null
+                    ? () => add(false, e['reminder'])
+                    : openSmart,
                 leading: const Icon(Icons.event_available, color: green),
                 title: Text(e['title']),
                 trailing: Text(eventTime(context, e)),
@@ -969,9 +993,7 @@ class _RoomiState extends State<Roomi> {
                                     ),
                                     color: Colors.white,
                                     child: ListTile(
-                                      onTap: item['automatic'] == true
-                                          ? openSmart
-                                          : () => add(false, item),
+                                      onTap: () => add(false, item),
                                       leading: Icon(
                                         item['speak']
                                             ? Icons.volume_up_outlined
@@ -982,41 +1004,64 @@ class _RoomiState extends State<Roomi> {
                                       subtitle: Text(
                                         '${stamp(DateTime.fromMillisecondsSinceEpoch(item["time"]))}\n${repeats[item["repeat"]]}',
                                       ),
-                                      trailing: IconButton(
-                                        tooltip: 'Cancel reminder',
-                                        icon: const Icon(Icons.close),
-                                        onPressed: () async {
-                                          final yes = await showDialog<bool>(
-                                            context: context,
-                                            builder: (c) => AlertDialog(
-                                              title: const Text(
-                                                'Cancel this reminder?',
-                                              ),
-                                              content: Text(item['title']),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(c, false),
-                                                  child: const Text('Keep'),
-                                                ),
-                                                TextButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(c, true),
-                                                  child: const Text(
-                                                    'Cancel reminder',
-                                                  ),
-                                                ),
-                                              ],
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Edit reminder',
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
                                             ),
-                                          );
-                                          if (yes == true) {
-                                            await bridge.invokeMethod(
-                                              'remove',
-                                              item['id'],
-                                            );
-                                            await refresh();
-                                          }
-                                        },
+                                            onPressed: () => add(false, item),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Cancel reminder',
+                                            icon: const Icon(Icons.close),
+                                            onPressed: () async {
+                                              final yes =
+                                                  await showDialog<bool>(
+                                                    context: context,
+                                                    builder: (c) => AlertDialog(
+                                                      title: const Text(
+                                                        'Cancel this reminder?',
+                                                      ),
+                                                      content: Text(
+                                                        item['title'],
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                c,
+                                                                false,
+                                                              ),
+                                                          child: const Text(
+                                                            'Keep',
+                                                          ),
+                                                        ),
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                c,
+                                                                true,
+                                                              ),
+                                                          child: const Text(
+                                                            'Cancel reminder',
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
+                                              if (yes == true) {
+                                                await bridge.invokeMethod(
+                                                  'remove',
+                                                  item['id'],
+                                                );
+                                                await refresh();
+                                              }
+                                            },
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),

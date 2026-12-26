@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.util.Calendar
 
 class Reminders(val context: Context) {
-    val prefs = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+    val prefs = context.localStore("reminders")
     val alarm = context.getSystemService(AlarmManager::class.java)
     val notifications = context.getSystemService(NotificationManager::class.java)
     fun rows() = prefs.all.values.map { JSONObject(it as String) }.sortedBy { it.getLong("time") }

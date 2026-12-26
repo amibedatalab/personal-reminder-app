@@ -11,20 +11,22 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
 class MainActivity: FlutterActivity() {
-    private val smart by lazy { Schedule(this) }
+    private var schedule = lazy { Schedule(this) }
+    private val smart get()=schedule.value
     private val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
     private val scanner=java.util.concurrent.Executors.newSingleThreadExecutor()
     private fun importTicket(uri:Uri?,pdf:Boolean){
         if(smart.reading)return
-        if(!getSharedPreferences("settings",0).getBoolean("demoSession",false)){
+        if(activeAccount()==null){
             Schedule.message="Sign in and select the ticket in Smart Schedule."
             return
         }
+        val target=smart
         smart.reading=true
         Schedule.changed?.invoke()
         scanner.execute {
             val results=runCatching{TicketReader(contentResolver,assets).read(requireNotNull(uri),pdf)}.getOrNull()
-            runOnUiThread {if(!isDestroyed)smart.imported(results)}
+            runOnUiThread {if(!isDestroyed && target===smart)target.imported(results)}
         }
     }
     private fun shared(source:Intent?) {
@@ -54,15 +56,16 @@ class MainActivity: FlutterActivity() {
     private var dictation: Dictation? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val reminders = Reminders(this)
-        reminders.restore()
+        if(activeAccount()!=null)Reminders(this).restore()
         val settings = getSharedPreferences("settings",0)
-        val tasks = getSharedPreferences("todos",0)
+
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"roomi")
         shared(intent)
         Schedule.changed={channel.invokeMethod("smartChanged",null)}
         channel.setMethodCallHandler { call, reply ->
             try {
+                val tasks=localStore("todos")
+                val reminders=Reminders(this)
                 when(call.method) {
                     "pickTicket" -> {
                         val pdf=call.arguments=="pdf"
@@ -75,7 +78,7 @@ class MainActivity: FlutterActivity() {
                     }
                     "finance" -> {
                         val text=call.arguments as String
-                        if(!settings.getBoolean("demoSession",false))reply.error("session","Please log in.",null)
+                        if(activeAccount()==null)reply.error("session","Please log in.",null)
                         else worker.execute {
                             val report=runCatching { FinanceReport.parseLines(text) }.getOrNull()
                             runOnUiThread {
@@ -106,10 +109,11 @@ class MainActivity: FlutterActivity() {
                         CalendarSync.dismiss(this,call.arguments as Int)
                         reply.success(null)
                     }
-                    "session" -> reply.success(settings.getBoolean("demoSession",false))
                     "setSession" -> {
-                        if(call.arguments==false){Schedule.clear();smart.calendar(false)}
-                        settings.edit().putBoolean("demoSession",call.arguments as Boolean).apply()
+                        val next=call.arguments as String?
+                        val changed=next!=activeAccount()
+                        switchAccount(next)
+                        if(changed)schedule=lazy { Schedule(this) }
                         reply.success(null)
                     }
                     "preferences" -> reply.success(settings.getString("speechMode","auto"))
@@ -208,13 +212,27 @@ class MainActivity: FlutterActivity() {
                                 val time=b.start-lead*60000L
                                 require(lead in listOf(0,5,10,15,30,60,120,1440)&&time>System.currentTimeMillis()){"Please choose a later reminder."}
                                 val clock=android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(b.start))
-                                val title=if(source.dateOnly)"Check ${b.category.lowercase()} today" else if(lead==1440)"${b.category} tomorrow at $clock" else if(lead==0)"${b.category} starts now" else "${b.category} in $lead minutes"
+                                val custom=call.argument<String>("title")?.trim()?.takeIf{it.isNotEmpty()}
+                                val title=custom ?: if(source.dateOnly)"Check ${b.category.lowercase()} today" else if(lead==1440)"${b.category} tomorrow at $clock" else if(lead==0)"${b.category} starts now" else "${b.category} in $lead minutes"
                                 reminders.schedule(JSONObject().put("id",id).put("title",title).put("time",time)
-                                    .put("repeat",0).put("speak",call.argument<Boolean>("speak")?:true).put("bookingKey",b.key))
+                                    .put("customTitle",custom!=null).put("repeat",0).put("speak",call.argument<Boolean>("speak")?:true).put("bookingKey",b.key))
                                 if(b.category!="Calendar event")smart.review(key,"approve",b)
                             }else {
                                 val row=JSONObject(call.arguments as Map<*,*>).put("id",id)
-                                reminders.schedule(row)
+                                if(id>=0)reminders.schedule(row)
+                                else synchronized(CalendarSync){
+                                    val original=reminders.rows().firstOrNull{it.getInt("id")==id && it.optBoolean("automatic")}
+                                    require(original!=null && original.optString("bookingKey")==row.optString("bookingKey")){"Calendar changed. Refresh and try again."}
+                                    if(row.getLong("time")==original.getLong("time") && row.getInt("repeat")==0){
+                                        reminders.schedule(row.put("automatic",true).put("slot",original.getLong("slot")).put("lead",original.getInt("lead")))
+                                    }else{
+                                        // Negative IDs go through calendar revalidation. A manual alarm needs a positive ID.
+                                        val manualId=settings.getInt("lastId",100)+1
+                                        settings.edit().putInt("lastId",manualId).apply()
+                                        reminders.schedule(row.put("id",manualId))
+                                        CalendarSync.dismiss(this,id)
+                                    }
+                                }
                             }
                             reply.success(null)
                         }
