@@ -1,0 +1,271 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:roomi/home.dart';
+
+void main() {
+  testWidgets('delivery date requires choosing a reminder time', (t) async {
+    final day = DateTime.now().add(const Duration(days: 2));
+    final state = ValueNotifier<Map>({
+      'entries': [
+        {
+          'pending': true,
+          'dateOnly': true,
+          'title': 'Delivery',
+          'key': 'delivery',
+          'time': DateTime(
+            day.year,
+            day.month,
+            day.day,
+            23,
+            59,
+          ).millisecondsSinceEpoch,
+        },
+      ],
+    });
+    Map? alert;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+      call,
+    ) async {
+      expect(call.method, 'approveAlert');
+      alert = call.arguments as Map;
+      return null;
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: SmartPage(data: state, changed: () async {}),
+      ),
+    );
+    await t.tap(find.text('Choose time'));
+    await t.pumpAndSettle();
+    expect(alert, isNull);
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Approve & set reminder'));
+    await t.pumpAndSettle();
+    expect(
+      alert?['chosen'],
+      DateTime(day.year, day.month, day.day, 9).millisecondsSinceEpoch,
+    );
+    expect(alert?['lead'], 0);
+  });
+  testWidgets('automatic alerts opt in at 30 minutes and accept a new lead', (
+    t,
+  ) async {
+    final state = ValueNotifier<Map>({'calendar': true});
+    final changes = <Map>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+      call,
+    ) async {
+      expect(call.method, 'autoCalendar');
+      final args = call.arguments as Map;
+      changes.add(args);
+      state.value = {
+        ...state.value,
+        'autoCalendar': args['on'],
+        'lead': args['lead'],
+      };
+      return null;
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: SmartPage(data: state, changed: () async {}),
+      ),
+    );
+    await t.scrollUntilVisible(find.text('Auto Calendar Reminders'), 150);
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Switch).last);
+    await t.pumpAndSettle();
+    expect(changes.single, {'on': true, 'lead': 30});
+    await t.ensureVisible(find.text('30 minutes before'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('30 minutes before'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('1 hour before').last);
+    await t.pumpAndSettle();
+    expect(changes.last, {'on': true, 'lead': 60});
+  });
+  testWidgets('calendar alert uses only a time slot and default lead', (
+    t,
+  ) async {
+    final time = DateTime.now()
+        .add(const Duration(days: 2))
+        .millisecondsSinceEpoch;
+    final state = ValueNotifier<Map>({
+      'calendar': true,
+      'calendarRows': [
+        {
+          'calendar': true,
+          'time': time,
+          'title': 'Calendar event',
+          'key': 'Calendar event|$time',
+        },
+      ],
+    });
+    Map? alert;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+      call,
+    ) async {
+      expect(call.method, 'approveAlert');
+      alert = call.arguments as Map;
+      return null;
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: SmartPage(data: state, changed: () async {}),
+      ),
+    );
+    await t.scrollUntilVisible(find.text('Set reminder'), 170);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Set reminder'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save calendar reminder'));
+    await t.pumpAndSettle();
+    expect(alert, {'key': 'Calendar event|$time', 'lead': 30, 'speak': true});
+  });
+
+  testWidgets('Schedule offers sharing without inbox or notification access', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: SmartPage(data: ValueNotifier<Map>({}), changed: () async {}),
+      ),
+    );
+    expect(find.text('Screenshot'), findsOneWidget);
+    expect(find.text('PDF ticket'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Share with Roomi'), 200);
+    expect(find.text('Share with Roomi'), findsOneWidget);
+    expect(find.text('Scan SMS once'), findsNothing);
+    expect(find.text('New notifications'), findsNothing);
+  });
+  testWidgets(
+    'Briefings separate lists, ignore pending bookings and explain empty lists',
+    (t) async {
+      String speech = '';
+      var empty = false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'preferences':
+            return 'auto';
+          case 'list':
+            return empty
+                ? []
+                : [
+                    {
+                      'title': 'Call',
+                      'id': 1,
+                      'repeat': 0,
+                      'time': now,
+                      'speak': false,
+                    },
+                  ];
+          case 'todos':
+            return empty
+                ? []
+                : [
+                    {'title': 'Milk', 'key': 'a', 'done': false},
+                  ];
+          case 'smart':
+            return {
+              'entries': [
+                {'title': 'Show', 'time': now + 1},
+                {'title': 'Train', 'time': now + 2, 'pending': true},
+              ],
+              'calendarRows': [
+                {'title': 'Calendar event', 'time': now + 3, 'calendar': true},
+              ],
+            };
+          case 'brief':
+            speech = call.arguments['text'];
+            return null;
+          default:
+            throw UnsupportedError(call.method);
+        }
+      });
+      await t.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: Roomi(),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.byTooltip('Read today aloud'));
+      for (final name in ['Milk', 'Call', 'Show', 'Calendar event']) {
+        expect(speech, contains(name));
+      }
+      expect(speech, isNot(contains('Train')));
+      await tap(find.text('TODO'));
+      expect(find.text('Call'), findsNothing);
+      await tap(find.byTooltip('Read tasks aloud'));
+      expect(speech, contains('Milk'));
+      expect(speech, isNot(contains('Call')));
+      await tap(find.text('Reminders'));
+      await tap(find.byTooltip('Read reminders aloud'));
+      expect(speech, contains('Call'));
+      expect(speech, isNot(contains('Milk')));
+      empty = true;
+      await tap(find.byTooltip('Read reminders aloud'));
+      expect(speech, contains('no upcoming reminders'));
+      await tap(find.text('TODO'));
+      await tap(find.byTooltip('Read tasks aloud'));
+      expect(speech, contains('no pending tasks'));
+    },
+  );
+  testWidgets('Long formatted reminder saves its subtask', (t) async {
+    Map? saved;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
+      call,
+    ) async {
+      switch (call.method) {
+        case 'preferences':
+          return 'auto';
+        case 'smart':
+          return {};
+        case 'list':
+        case 'todos':
+          return [];
+        case 'save':
+          saved = call.arguments as Map;
+          return null;
+        default:
+          throw UnsupportedError(call.method);
+      }
+    });
+    await t.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: Roomi(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('New reminder'));
+    await tap(find.byTooltip('Bold'));
+    final body = 'Drink water. ' * 35;
+    await t.enterText(find.byType(TextField).first, body);
+    await tap(find.text('Add subtask'));
+    await t.enterText(find.byType(TextField).last, 'Fill bottle');
+    await tap(find.text('Save reminder'));
+    expect(saved?['title'], body);
+    expect(saved?['styles'], isNot('[]'));
+    expect(saved?['steps'], contains('Fill bottle'));
+  });
+}

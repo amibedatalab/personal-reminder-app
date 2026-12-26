@@ -1,0 +1,6 @@
+Sentence Transformers paraphrase-multilingual-MiniLM-L12-v2, distributed under Apache License 2.0.
+https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+Quantized ONNX model and vocabulary by Xenova, model unchanged, tokenizer filtered to ASCII, Devanagari and word boundaries with original IDs.
+https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/tree/2c4055b12046f11709e9df2c122e59ffbdc2f900
+Model SHA-256 66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc
+ONNX Runtime Android 1.22.0, Microsoft, MIT license. See ORT-LICENSE.txt.
