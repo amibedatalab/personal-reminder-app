@@ -1,8 +1,8 @@
+import 'package:roomi/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roomi/home.dart';
-import 'package:roomi/main.dart' show SessionGate;
-import 'package:roomi/task_editor.dart';
+import 'package:roomi/features/auth/session_gate.dart' show SessionGate;
+import 'package:roomi/shared/widgets/task_editor.dart';
 
 void main() {
   test('selection styling and bullets survive reopening', () {

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roomi/command.dart';
+import 'package:roomi/utils/command.dart';
 
 void main() {
   test('automatic style and task routing', () {

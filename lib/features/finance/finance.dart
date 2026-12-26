@@ -1,4 +1,7 @@
-part of 'home.dart';
+import 'package:roomi/core/theme.dart';
+import 'package:roomi/core/platform.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 class FinancePage extends StatefulWidget {
   const FinancePage({super.key});

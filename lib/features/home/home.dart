@@ -1,18 +1,19 @@
+import 'package:roomi/core/theme.dart';
+import 'package:roomi/core/platform.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'task_editor.dart';
-import 'command.dart';
-import 'voice_panel.dart';
+import 'package:roomi/shared/widgets/task_editor.dart';
+import 'package:roomi/utils/command.dart';
+import 'package:roomi/features/voice/voice_panel.dart';
 
-part 'smart_schedule.dart';
-part 'finance.dart';
+import 'package:roomi/features/schedule/smart_schedule.dart';
+import 'package:roomi/features/finance/finance.dart';
 
-const bridge = MethodChannel('roomi');
 const repeats = ['Once', 'Daily', 'Weekdays'];
-const green = Color(0xff105c4a);
 
 class Roomi extends StatefulWidget {
   const Roomi({super.key, this.logout});

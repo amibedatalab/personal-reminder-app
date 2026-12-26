@@ -49,3 +49,16 @@ app.*.map.json
 
 # Android installation packages
 *.[aA][pP][kK]
+
+# Server configuration and local data
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+.venv/
+__pycache__/
+.pytest_cache/
+*.sqlite*
+*.db

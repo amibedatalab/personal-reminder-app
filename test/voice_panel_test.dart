@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:roomi/voice_panel.dart';
+import 'package:roomi/features/voice/voice_panel.dart';
 
 void main() {
   testWidgets(

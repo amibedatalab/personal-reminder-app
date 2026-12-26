@@ -1,7 +1,8 @@
-import 'package:roomi/command.dart';
+import 'package:roomi/core/platform.dart';
+import 'package:roomi/utils/command.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:roomi/home.dart';
+import 'package:roomi/features/home/home.dart';
 
 void main() {
   test('Hinglish spoken numbers and Devanagari time agree', () {
