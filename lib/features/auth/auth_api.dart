@@ -22,14 +22,16 @@ class AuthFailure implements Exception {
 class AuthApi implements Accounts {
   static const endpoint = String.fromEnvironment(
     'ROOMI_API_URL',
-    defaultValue: kDebugMode ? 'http://127.0.0.1:8000' : '',
+    defaultValue: kDebugMode
+        ? 'http://127.0.0.1:8000'
+        : 'https://personal-reminder-app-jxin.onrender.com',
   );
   static const storage = FlutterSecureStorage();
   static const key = 'roomi.account.v1';
   final Dio _client = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 7),
-      receiveTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 75),
       followRedirects: false,
     ),
   );
@@ -106,6 +108,7 @@ class AuthApi implements Accounts {
         409 => 'This email is already registered. Try logging in.',
         422 => 'Check your name, email and password.',
         429 => 'Too many attempts. Please try again later.',
+        500 || 502 || 503 || 504 => 'Roomi’s account service is temporarily unavailable. Please try again later.',
         _ => 'Could not reach Roomi. Check your connection and try again.',
       });
     }

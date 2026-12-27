@@ -91,7 +91,7 @@ adb reverse tcp:8000 tcp:8000
 flutter run
 ```
 
-Debug builds default to localhost through the USB tunnel. For an emulator without the tunnel, use `flutter run --dart-define=ROOMI_API_URL=http://10.0.2.2:8000`. Release builds require an HTTPS API origin supplied at build time, for example `flutter build apk --release --dart-define=ROOMI_API_URL=https://api.example.com`. Replace the example with the deployed FastAPI origin. Never put the PostgreSQL hostname, credentials or JWT secret in the client.
+Debug builds default to localhost through the USB tunnel. For an emulator without the tunnel, use `flutter run --dart-define=ROOMI_API_URL=http://10.0.2.2:8000`. Release builds default to `https://personal-reminder-app-jxin.onrender.com`. Override it with `flutter build apk --release --dart-define=ROOMI_API_URL=https://api.example.com`. Verify that `/readyz` reports ready before testing authentication. Never put the PostgreSQL hostname, credentials or JWT secret in the client.
 
 The app keeps credentials for the session in platform secure storage and does not retain the password. It refreshes expired access tokens at startup. Offline startup can reopen a cached local workspace for up to 30 days. Offline logout clears device tokens but cannot revoke the remote session. Logout pauses local alarms. Local data is partitioned by account ID. Legacy demo data remains separate and is not automatically assigned to a new user.
 
