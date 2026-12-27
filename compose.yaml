@@ -1,7 +1,7 @@
 services:
   api:
     build:
-      context: ./backend
+      context: .
     image: roomi-api:local
     ports:
       - "127.0.0.1:${ROOMI_HOST_PORT:-8000}:8000"

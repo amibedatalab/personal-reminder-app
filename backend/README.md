@@ -16,7 +16,7 @@ Run these commands from the repository root. Docker packages the API only. Postg
 Run the network creation command once per Docker host. If the container already exists, use `docker start roomi-api` to restart it. Recreate it after changing the image or mount settings.
 
 ```powershell
-docker build -t roomi-api:local ./backend
+docker build -t roomi-api:local .
 docker network create --ipv6 roomi-dualstack
 docker run -d --name roomi-api --network roomi-dualstack `
   -p 127.0.0.1:8080:8080 -e PORT=8080 `
@@ -51,7 +51,7 @@ Run `docker compose run --rm api alembic heads` to inspect the packaged revision
 
 Use the same image on a cloud runtime with outbound IPv6, or configure the Supabase session pooler for IPv4-only networks. Check `/readyz` for database readiness (HTTP 503 if unavailable). The default image command starts the API without migrations. For a release job, use `alembic upgrade head` as the container command with the same runtime configuration.
 
-Use `backend` as the build context and `backend/Dockerfile` as the Dockerfile. From the repository root, build with `docker build -t roomi-api ./backend`. Leave the default start command in place. It listens on the platform's PORT or 8000. The HTTP liveness endpoint is `/healthz`. It checks the API process only.
+Leave the service root directory blank. Use `.` as the build context and `./Dockerfile` as the Dockerfile path. From the repository root, build with `docker build -t roomi-api .`. Leave the default start command in place. It listens on the platform's PORT or 8000. The HTTP liveness endpoint is `/healthz`. It checks the API process only.
 
 Inject DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSL_MODE=verify-full, DB_SSL_ROOT_CERT and JWT_SECRET at runtime through the hosting provider. Mount the CA certificate as a file and use its absolute container path in DB_SSL_ROOT_CERT. Do not upload .env with the source or set credentials as build arguments. The image runs as UID 10001, which needs read access to mounted files. Use HTTPS at the ingress, configure rate limits, and use a one-off migration job with appropriate permissions. Set the app's ROOMI_API_URL to the HTTPS origin when building the mobile release.
 
