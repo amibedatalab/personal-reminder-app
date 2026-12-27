@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!requirements-runtime.txt
+!alembic.ini
+!app/
+!app/*.py
+!migrations/
+!migrations/env.py
+!migrations/script.py.mako
+!migrations/versions/
+!migrations/versions/*.py
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/secrets/

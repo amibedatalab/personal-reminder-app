@@ -1,0 +1,32 @@
+services:
+  api:
+    build:
+      context: ./backend
+    image: roomi-api:local
+    ports:
+      - "127.0.0.1:${ROOMI_HOST_PORT:-8000}:8000"
+    volumes:
+      - type: bind
+        source: ./backend/.env
+        target: /srv/roomi/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROOMI_CA_PATH:-./backend/secrets/prod-ca-2021.crt}
+        target: /run/secrets/roomi-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      DB_SSL_ROOT_CERT: /run/secrets/roomi-ca.crt
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  default:
+    enable_ipv6: true

@@ -1,5 +1,9 @@
 # Roomi
 
+## Run the API with Docker
+
+After configuring the backend secrets, run `docker compose up --build -d --wait` from the repository root. See [Docker setup and cloud deployment](backend/README.md#docker) for required configuration, migrations and testing.
+
 ## Project layout
 
 | Directory | Responsibility |

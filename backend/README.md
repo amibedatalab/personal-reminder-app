@@ -2,6 +2,59 @@
 
 FastAPI uses SQLAlchemy, Psycopg 3 and PostgreSQL. Alembic owns two tables in the roomi_private schema, accounts and sessions. Keep this schema outside Supabase's exposed schemas. Roomi uses its own JWT issuer, separate from Supabase Auth. No device tasks, images or reminders are sent to the server.
 
+## Docker
+
+Run these commands from the repository root. Docker packages the API only. PostgreSQL stays on Supabase and Flutter runs on the phone.
+
+1. Start Docker Desktop with Linux containers.
+2. Keep your existing `backend/.env`. For a fresh checkout, copy `backend/.env.example` to `backend/.env`, configure the database password and generate an independent random JWT secret of at least 32 bytes.
+3. Place the Supabase CA at `backend/secrets/prod-ca-2021.crt`. If the file lives elsewhere, set `$env:ROOMI_CA_PATH` to its host path before running Compose. Compose mounts this file and the configuration read-only.
+4. Choose either plain Docker or Compose below. The configured Supabase direct endpoint needs outbound IPv6. Both examples enable IPv6 on the container network. The host must also have IPv6 connectivity.
+
+### Plain Docker (PowerShell)
+
+Run the network creation command once per Docker host. If the container already exists, use `docker start roomi-api` to restart it. Recreate it after changing the image or mount settings.
+
+```powershell
+docker build -t roomi-api:local ./backend
+docker network create --ipv6 roomi-dualstack
+docker run -d --name roomi-api --network roomi-dualstack `
+  -p 127.0.0.1:8080:8080 -e PORT=8080 `
+  --mount "type=bind,source=$PWD/backend/.env,target=/srv/roomi/.env,readonly" `
+  --mount "type=bind,source=$PWD/backend/secrets/prod-ca-2021.crt,target=/run/secrets/roomi-ca.crt,readonly" `
+  -e DB_SSL_ROOT_CERT=/run/secrets/roomi-ca.crt roomi-api:local
+Invoke-RestMethod http://127.0.0.1:8080/readyz
+docker logs roomi-api
+```
+
+Open [Swagger](http://127.0.0.1:8080/docs). For USB debugging run `adb reverse tcp:8000 tcp:8080`. Use `docker stop roomi-api` to stop it.
+
+### Docker Compose
+
+Stop any local Uvicorn server already listening on port 8000, or set `$env:ROOMI_HOST_PORT = "8001"` before starting Compose.
+
+```powershell
+docker compose build api
+docker compose up -d --wait
+docker compose ps
+Invoke-RestMethod http://127.0.0.1:8000/healthz
+docker compose logs -f api
+```
+
+Use the selected port for the health check and [interactive API docs](http://127.0.0.1:8000/docs). With USB testing on an alternate port, use `adb reverse tcp:8000 tcp:8001`. To stop the container run `docker compose down`. After editing .env, use `docker compose up -d --force-recreate --wait`.
+
+### Database migrations
+
+Run `docker compose run --rm api alembic heads` to inspect the packaged revision without connecting. For a new database or pending migrations, verify the database target, then run `docker compose run --rm api alembic upgrade head` once before starting the new version. API startup never runs migrations.
+
+### Cloud image
+
+Use the same image on a cloud runtime with outbound IPv6, or configure the Supabase session pooler for IPv4-only networks. Check `/readyz` for database readiness (HTTP 503 if unavailable). The default image command starts the API without migrations. For a release job, use `alembic upgrade head` as the container command with the same runtime configuration.
+
+Use `backend` as the build context and `backend/Dockerfile` as the Dockerfile. From the repository root, build with `docker build -t roomi-api ./backend`. Leave the default start command in place. It listens on the platform's PORT or 8000. The HTTP liveness endpoint is `/healthz`. It checks the API process only.
+
+Inject DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSL_MODE=verify-full, DB_SSL_ROOT_CERT and JWT_SECRET at runtime through the hosting provider. Mount the CA certificate as a file and use its absolute container path in DB_SSL_ROOT_CERT. Do not upload .env with the source or set credentials as build arguments. The image runs as UID 10001, which needs read access to mounted files. Use HTTPS at the ingress, configure rate limits, and use a one-off migration job with appropriate permissions. Set the app's ROOMI_API_URL to the HTTPS origin when building the mobile release.
+
 ## First run in PowerShell
 
 Start in the repository root. Skip virtual environment creation if it already exists.

@@ -22,6 +22,8 @@ def test_accounts():
     assert os.environ.get("DB_HOST") == "127.0.0.1" and os.environ.get("DB_NAME") == "roomi_test"
     key = os.environ["JWT_SECRET"]
     with TestClient(create_app()) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}
+        assert client.get("/readyz").json() == {"status": "ready"}
         body = {"email": secrets.token_hex(8) + "@example.com", "password": secrets.token_urlsafe(24)}
         assert client.get("/v1/me").status_code == 401
         assert client.post("/v1/auth/signup", json=body).status_code == 422

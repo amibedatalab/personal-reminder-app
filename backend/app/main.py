@@ -10,7 +10,7 @@ from fastapi.security import HTTPBearer
 from jwt import InvalidTokenError
 from pydantic import BaseModel, EmailStr, Field, SecretStr, field_validator
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import security
 from .config import settings
@@ -46,6 +46,10 @@ def create_app():
     sessions = connect(url)
     api = FastAPI(title="Roomi accounts", version="1.1")
 
+    @api.get("/healthz", include_in_schema=False)
+    def health():
+        return {"status": "ok"}
+
     @api.exception_handler(RequestValidationError)
     async def invalid_input(request, exc):
         return JSONResponse({"detail": "Check email, name and password format"}, status_code=422)
@@ -53,6 +57,16 @@ def create_app():
     def session():
         with sessions() as db:
             yield db
+
+    @api.get("/readyz", include_in_schema=False)
+    def ready(db=Depends(session)):
+        # Validate schema access without reading account or session records.
+        try:
+            for table in (Account, LoginSession):
+                db.execute(select(table.id).limit(0))
+        except SQLAlchemyError:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return {"status": "ready"}
 
     def unauthorized():
         return HTTPException(401, "Invalid or expired credentials", headers={"WWW-Authenticate": "Bearer"})
